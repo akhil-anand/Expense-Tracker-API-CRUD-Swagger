@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { readEnvironment } from '../src/config/environment.js'
 
 test('configuration defaults and overrides', () => {
-  assert.deepEqual(readEnvironment({}), { port: 3000, dbPath: 'expenses.sqlite' })
-  assert.deepEqual(readEnvironment({ PORT: '8080', DB_PATH: ':memory:' }),
-    { port: 8080, dbPath: ':memory:' })
+  assert.deepEqual(readEnvironment({}), { host: '127.0.0.1', port: 3000, dbPath: 'expenses.sqlite' })
+  assert.deepEqual(readEnvironment({ HOST: '0.0.0.0', PORT: '8080', DB_PATH: ':memory:' }),
+    { host: '0.0.0.0', port: 8080, dbPath: ':memory:' })
 })
 
 test('invalid ports fail before opening the database', () => {

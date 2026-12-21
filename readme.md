@@ -55,3 +55,17 @@ The start and dev scripts load an optional root `.env` file. To customize the de
 - `src/common/` contains AppError, shared middleware and utilities.
 - `src/docs/swagger.js` defines the OpenAPI specification.
 - `tests/` contains API integration and configuration tests.
+
+## Docker
+
+With Docker running, use `docker compose up --build --wait` from the repository root. Open http://127.0.0.1:3000/docs/ or use the host port selected by `PORT`. Run `docker compose down` to stop the API and retain its data.
+
+The container listens on all internal interfaces. Compose publishes the port only on the local machine because the API has no authentication. Native Node.js runs default to `HOST=127.0.0.1`.
+
+Compose creates a separate SQLite database at `/data/expenses.sqlite` in the named `expense-data` volume. The image excludes the local database and environment files. The local database is not copied into the volume. Removing the volume deletes its expenses.
+
+## GitHub Actions
+
+Pushes and pull requests targeting main run the Node.js tests via `.github/workflows/ci.yml`. Pushes to other branches also run tests. After tests pass, the reusable `docker-publish.yml` workflow builds the image and waits for the expense summary endpoint to return a successful response.
+
+Only pushes to `main` publish the tested image to `ghcr.io/akhil-anand/expense-tracker-api-crud-swagger` with both the full commit SHA and `latest` tags. The publishing job uses the automatic GitHub token with package write access. Repository and organization settings must permit package publishing. Publishing stores an image without deploying a live API.
