@@ -1,71 +1,191 @@
 # Expense Tracker API
 
-A local, single-user Express 5 API with SQLite storage and interactive Swagger documentation. Use Node.js 24 or newer. No separate database server or Docker setup is needed.
+Record expenses, correct entries, and see how much you spent in each category over a date range. This single-user REST API uses **Node.js 24**, **Express 5**, and **SQLite**. Swagger UI lets you try every endpoint in a browser.
 
-## Run locally
+For example, you can use the same December filters to list individual purchases with `GET /expenses` and calculate category totals with `GET /expenses/summary`.
 
-From this directory in PowerShell, run
+**Keep the API private.** Anyone who can reach it can read, change, and delete expenses. Both setup options below expose the API on your computer's loopback address by default.
+
+[Quick start](#quick-start) | [Example](#record-and-summarize-expenses) | [API reference](#api-reference) | [Request flow](#how-a-summary-request-works) | [GitHub Actions](#github-actions)
+
+## Quick start
+
+Choose one option and run the commands from the repository root. Both options use port 3000 by default.
+
+### Option A - Node.js
+
+Install Node.js 24 or newer. SQLite is built into Node.js, so you can start without a separate database server.
 
 ```powershell
 npm.cmd ci
-npm.cmd test
 npm.cmd start
 ```
 
-Open [Swagger UI](http://127.0.0.1:3000/docs/) or download the [OpenAPI definition](http://127.0.0.1:3000/openapi.json). Use `npm.cmd run dev` for automatic restarts.
+These commands use PowerShell. On macOS or Linux, use `npm` in place of `npm.cmd`. For automatic restarts during development, use `npm.cmd run dev`.
 
-The server listens on loopback only. Set `PORT` to change the port or `DB_PATH` to change the default database file (`expenses.sqlite` in the working directory). Tests use isolated in-memory databases. The API has no authentication.
+### Option B - Docker Compose
 
-## Try it
+Start Docker Desktop or Docker Engine with Compose installed, then run
 
-Run these commands in a second PowerShell window. Use one currency for the entire database. Store amounts as positive integers in the smallest currency unit. For example, INR 125.50 is 12550 paise.
+```sh
+docker compose up --build --wait
+```
+
+Compose waits for the expense summary endpoint to respond successfully. To inspect startup problems, run `docker compose logs api`. To stop the API while keeping its data, run `docker compose down`.
+
+### Check the API
+
+Open [Swagger UI](http://127.0.0.1:3000/docs/) and expand **GET /expenses/summary**. Select **Try it out**, then **Execute**. An empty database returns zero expenses, a zero total, and an empty category list. You can also download the [OpenAPI specification](http://127.0.0.1:3000/openapi.json).
+
+## Record and summarize expenses
+
+Use one currency per database. The API stores integer minor units so addition stays exact. For INR, a lunch costing 125.50 rupees becomes `12550` paise. The API does not store a currency code or convert currencies.
+
+In a second PowerShell window, create two expenses and request a monthly summary. **These commands save two records each time you run them.**
 
 ```powershell
 $url = 'http://127.0.0.1:3000/expenses'
-$body = @{ amountMinor = 12550; category = 'Food'; date = '2026-12-21'; note = 'Lunch' } | ConvertTo-Json
-$expense = Invoke-RestMethod $url -Method Post -ContentType application/json -Body $body
-Invoke-RestMethod "$url/$($expense.id)"
-Invoke-RestMethod "$url/summary?from=2026-12-01&to=2026-12-31&category=food"
+$lunch = @{ amountMinor = 12550; category = 'Food'; date = '2026-12-21'; note = 'Lunch' }
+$bus = @{ amountMinor = 3000; category = 'Travel'; date = '2026-12-22'; note = 'Bus' }
+
+$meal = Invoke-RestMethod $url -Method Post -ContentType application/json -Body ($lunch | ConvertTo-Json)
+$ride = Invoke-RestMethod $url -Method Post -ContentType application/json -Body ($bus | ConvertTo-Json)
+
+Invoke-RestMethod "$url/summary?from=2026-12-01&to=2026-12-31" | ConvertTo-Json -Depth 4
 ```
 
-## Routes
+If these are the only December entries, the response shows a total of 155.50 rupees.
 
-| Method | Path | Result |
+```json
+{
+  "count": 2,
+  "totalMinor": 15550,
+  "byCategory": [
+    { "category": "food", "count": 1, "totalMinor": 12550 },
+    { "category": "travel", "count": 1, "totalMinor": 3000 }
+  ]
+}
+```
+
+To correct the lunch amount, check the updated record, and then remove both example entries, use the IDs returned by the two create requests.
+
+```powershell
+Invoke-RestMethod "$url/$($meal.id)" -Method Patch -ContentType application/json -Body '{"amountMinor":12000}'
+Invoke-RestMethod "$url/$($meal.id)"
+Invoke-RestMethod "$url/$($meal.id)" -Method Delete
+Invoke-RestMethod "$url/$($ride.id)" -Method Delete
+```
+
+## API reference
+
+Send JSON bodies with `Content-Type: application/json`. Replace `{id}` with a positive integer.
+
+| Method | Path | Success |
 | --- | --- | --- |
-| POST | /expenses | Create an expense (201) |
-| GET | /expenses | List expenses by date and ID descending |
-| GET | /expenses/summary | Return count, totalMinor and byCategory |
-| GET | /expenses/{id} | Read one expense |
-| PATCH | /expenses/{id} | Update one or more fields |
-| DELETE | /expenses/{id} | Delete an expense (204) |
+| POST | `/expenses` | 201 with the saved expense and a Location header |
+| GET | `/expenses` | 200 with matching expenses, newest date and highest ID first |
+| GET | `/expenses/summary` | 200 with count, total and category totals, largest total first |
+| GET | `/expenses/{id}` | 200 with one expense |
+| PATCH | `/expenses/{id}` | 200 with the updated expense |
+| DELETE | `/expenses/{id}` | 204 with an empty body |
 
-Both list and summary accept optional `category`, `from` and `to` filters. Dates use YYYY-MM-DD and both bounds are inclusive. Categories are trimmed and lowercased.
+### Expense fields
 
-Creation requires `amountMinor` (1 to 1,000,000,000), `category` (up to 60 characters) and `date`. The optional `note` accepts up to 500 characters. Invalid fields return 400 and missing records return 404 with a JSON error message.
+| Field | Required on creation | Rules |
+| --- | --- | --- |
+| `amountMinor` | Yes | Integer from 1 through 1,000,000,000 |
+| `category` | Yes | Up to 60 characters, nonempty after trimming, stored in lowercase |
+| `date` | Yes | Valid calendar date in `YYYY-MM-DD` format |
+| `note` | No | Up to 500 characters, defaults to an empty string |
 
-## Configuration
+PATCH accepts one or more of these fields and preserves omitted values. SQLite assigns the ID. Unknown fields are rejected.
 
-The start and dev scripts load an optional root `.env` file. To customize the defaults, copy `.env.example` to `.env` and edit it. Existing shell variables take precedence. Set `PORT` to an integer from 1 through 65535. Relative database paths resolve from the working directory.
+### Filters and errors
 
-## Project structure
+Both list and summary accept any combination of `category`, `from`, and `to`. Category matching is exact after trimming and lowercasing. Both date bounds are inclusive. For a single day, set both dates to the same value.
 
-- `src/server.js` starts the listener. `src/app.js` mounts modules, Swagger UI and shared middleware.
-- `src/config/` reads environment settings and opens SQLite connections.
-- `src/modules/expense/` owns the schema, repository, service, controller, routes, middleware, validator and JSDoc interfaces. Each file follows the pattern `expense.<role>.js`. The module entry point connects these components.
-- `src/common/` contains AppError, shared middleware and utilities.
-- `src/docs/swagger.js` defines the OpenAPI specification.
-- `tests/` contains API integration and configuration tests.
+```http
+GET /expenses?category=food&from=2026-12-21&to=2026-12-21
+GET /expenses/summary?category=food&from=2026-12-21&to=2026-12-21
+```
 
-## Docker
+Invalid IDs, unknown filters, reversed date ranges, and invalid bodies return **400**. A valid ID with no matching record returns **404** and the following JSON.
 
-With Docker running, use `docker compose up --build --wait` from the repository root. Open http://127.0.0.1:3000/docs/ or use the host port selected by `PORT`. Run `docker compose down` to stop the API and retain its data.
+```json
+{ "error": "Expense not found" }
+```
 
-The container listens on all internal interfaces. Compose publishes the port only on the local machine because the API has no authentication. Native Node.js runs default to `HOST=127.0.0.1`.
+## How a summary request works
 
-Compose creates a separate SQLite database at `/data/expenses.sqlite` in the named `expense-data` volume. The image excludes the local database and environment files. The local database is not copied into the volume. Removing the volume deletes its expenses.
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Route as Router and middleware
+    participant Controller
+    participant Service
+    participant Repo as Repository
+    participant DB as SQLite
+    Client->>Route: GET /expenses/summary?category=Food
+    Route->>Route: Validate filters and normalize category
+    Route->>Controller: Pass filters
+    Controller->>Service: summary(filters)
+    Service->>Repo: totals(filters)
+    Repo->>DB: Filter rows and group by category
+    DB-->>Repo: Count and sum per category
+    Repo-->>Service: Category totals
+    Service->>Service: Add counts and totals across categories
+    Service-->>Controller: count, totalMinor, byCategory
+    Controller-->>Client: 200 JSON
+```
+
+The **repository** runs parameterized SQL. The **service** combines the grouped results into the overall summary. The **controller** sends that result as JSON. When validation fails, Express forwards the error to the shared error middleware.
+
+For writes, the service also calls the expense validator. A PATCH first loads the saved row, merges the requested changes, and validates the resulting expense before updating SQLite.
+
+### Where to find the code
+
+| Location | Responsibility |
+| --- | --- |
+| [Server](src/server.js) and [app](src/app.js) | Start the listener, mount routes and Swagger UI, and register error handling |
+| [Expense module](src/modules/expense/expense.module.js) | Initialize the schema and connect the repository, service, controller and router |
+| [Routes](src/modules/expense/expense.routes.js) and [middleware](src/modules/expense/expense.middleware.js) | Match endpoints and validate IDs and filters |
+| [Controller](src/modules/expense/expense.controller.js) and [service](src/modules/expense/expense.service.js) | Handle HTTP responses and expense operations |
+| [Validator](src/modules/expense/expense.validator.js) and [interfaces](src/modules/expense/expense.interface.js) | Validate input at runtime and document data shapes with JSDoc |
+| [Repository](src/modules/expense/expense.repository.js) and [schema](src/modules/expense/expense.schema.js) | Query SQLite and define the table and indexes |
+| [Shared code](src/common/) and [configuration](src/config/) | Handle application errors, read settings and open the database |
+| [Swagger](src/docs/swagger.js) | Define the OpenAPI contract |
+
+## Configuration and persistence
+
+For native runs, copy [.env.example](.env.example) to `.env` if you want to change the defaults. The start and dev scripts load this file. Existing shell variables take precedence.
+
+| Setting | Native Node.js | Docker Compose |
+| --- | --- | --- |
+| `HOST` | Defaults to `127.0.0.1` | Listens on all container interfaces, published only on host loopback |
+| `PORT` | Defaults to 3000, valid range 1 through 65535 | Sets the host port mapped to container port 3000 |
+| `DB_PATH` | Defaults to `expenses.sqlite` in the working directory | Fixed at `/data/expenses.sqlite` inside the container |
+
+**Native and Docker runs use separate databases.** If the expense list looks empty after switching, check which database you opened. Compose stores data in the named `expense-data` volume. Removing that volume deletes its records. The [Docker build context](.dockerignore) excludes local SQLite files and environment files.
+
+## Tests
+
+Run `npm.cmd test` after installing dependencies. The [API tests](tests/expense.test.js) use isolated in-memory databases for CRUD, filters, totals, validation, and Swagger. The [configuration tests](tests/environment.test.js) check defaults, overrides, and invalid ports.
 
 ## GitHub Actions
 
-Pushes and pull requests targeting main run the Node.js tests via `.github/workflows/ci.yml`. Pushes to other branches also run tests. After tests pass, the reusable `docker-publish.yml` workflow builds the image and waits for the expense summary endpoint to return a successful response.
+```mermaid
+flowchart TD
+    A[Push to any branch] --> C[Install dependencies and run tests]
+    B[Pull request targeting main] --> C
+    C -->|Pass| D[Build image and start Compose]
+    D --> E[Check GET /expenses/summary]
+    E -->|Healthy| F{Push to main?}
+    F -->|Yes| G[Publish image to GHCR]
+    F -->|No| H[Finish without publishing]
+```
 
-Only pushes to `main` publish the tested image to `ghcr.io/akhil-anand/expense-tracker-api-crud-swagger` with both the full commit SHA and `latest` tags. The publishing job uses the automatic GitHub token with package write access. Repository and organization settings must permit package publishing. Publishing stores an image without deploying a live API.
+[CI](.github/workflows/ci.yml) runs the tests on Node.js 24. The [reusable Docker workflow](.github/workflows/docker-publish.yml) builds the image, checks container health, and stops the test container. A failed test, build, or health check prevents publication.
+
+On a successful push to `main`, the workflow publishes the tested image to GitHub Container Registry at `ghcr.io/akhil-anand/expense-tracker-api-crud-swagger`. It tags the image with both `latest` and the full commit SHA. The publishing job uses the built-in GitHub token and requires package write access.
+
+Publishing makes the image available for a future deployment. The workflow does not start a hosted API.
