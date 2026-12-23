@@ -6,7 +6,7 @@ For example, you can use the same December filters to list individual purchases 
 
 **Keep the API private.** Anyone who can reach it can read, change, and delete expenses. Both setup options below expose the API on your computer's loopback address by default.
 
-[Quick start](#quick-start) | [Example](#record-and-summarize-expenses) | [API reference](#api-reference) | [Request flow](#how-a-summary-request-works) | [GitHub Actions](#github-actions)
+[Quick start](#quick-start) | [Example](#record-and-summarize-expenses) | [API reference](#api-reference) | [Backend flow](#backend-flow) | [GitHub Actions](#github-actions)
 
 ## Quick start
 
@@ -115,7 +115,46 @@ Invalid IDs, unknown filters, reversed date ranges, and invalid bodies return **
 { "error": "Expense not found" }
 ```
 
-## How a summary request works
+## Backend flow
+
+Edit the diagrams in [BACKEND_FLOW.md](BACKEND_FLOW.md) and run `npm run docs:generate` to refresh this section.
+
+<!-- BACKEND_FLOW:START -->
+
+### Expense request flow
+
+```mermaid
+flowchart TD
+    A[Client request] --> B{Express route}
+    B -->|POST /expenses| C[Validate expense fields]
+    C --> D[(Insert into SQLite)]
+    D --> E[201 Created with Location header]
+    B -->|GET /expenses or /expenses/summary| F[Validate category and date filters]
+    F --> G{Summary requested?}
+    G -->|No| H[(Read matching rows newest first)]
+    H --> I[200 Expense list]
+    G -->|Yes| J[(Count and sum by category)]
+    J --> K{Overall total is a safe integer?}
+    K -->|Yes| L[200 Summary and category totals]
+    K -->|No| M[422 Total out of range]
+    B -->|GET, PATCH or DELETE /expenses/:id| N[Validate expense ID]
+    N --> O{Method}
+    O -->|GET or PATCH| P[(Look up expense)]
+    P -->|Missing| Q[404 Expense not found]
+    P -->|GET found| R[200 Expense]
+    P -->|PATCH found| S[Merge changes and validate]
+    S --> T[(Update SQLite)]
+    T --> R
+    O -->|DELETE| U[(Delete by ID)]
+    U -->|No row deleted| Q
+    U -->|Row deleted| V[204 No Content]
+    C -. Invalid .-> W[400 Bad Request]
+    F -. Invalid .-> W
+    N -. Invalid .-> W
+    S -. Invalid .-> W
+```
+
+### How a summary request works
 
 ```mermaid
 sequenceDiagram
@@ -137,6 +176,8 @@ sequenceDiagram
     Service-->>Controller: count, totalMinor, byCategory
     Controller-->>Client: 200 JSON
 ```
+
+<!-- BACKEND_FLOW:END -->
 
 The **repository** runs parameterized SQL. The **service** combines the grouped results into the overall summary. The **controller** sends that result as JSON. When validation fails, Express forwards the error to the shared error middleware.
 
