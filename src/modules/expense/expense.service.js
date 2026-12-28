@@ -9,9 +9,10 @@ export function expenseService(repository) {
     return row
   }
 
+  return { ...expenseCommands(repository, find), ...expenseQueries(repository, find) }
+}
+function expenseCommands(repository, find) {
   return {
-    find,
-    list: repository.list,
     /** @param {import('./expense.interface.js').ExpenseInput} body */
     create(body) {
       return repository.insert(fields(body))
@@ -23,6 +24,12 @@ export function expenseService(repository) {
     remove(id) {
       check(repository.remove(id), 'Expense not found', 404)
     },
+  }
+}
+function expenseQueries(repository, find) {
+  return {
+    find,
+    list: repository.list,
     /**
      * @param {import('./expense.interface.js').ExpenseFilters} filters
      * @returns {import('./expense.interface.js').ExpenseSummary}
@@ -33,6 +40,6 @@ export function expenseService(repository) {
       const totalMinor = byCategory.reduce((n, row) => n + row.totalMinor, 0)
       check(Number.isSafeInteger(totalMinor), 'Total exceeds safe integer range', 422)
       return { count, totalMinor, byCategory }
-    }
+    },
   }
 }

@@ -13,12 +13,19 @@ export function validateFilters(req, res, next) {
   for (const [key, value] of Object.entries(req.query)) {
     if (key === 'category') {
       filters.category = category(value)
+    } else if (['minMinor', 'maxMinor'].includes(key)) {
+      check(
+        typeof value === 'string' && /^\d+$/.test(value) && Number.isSafeInteger(Number(value)),
+        'Invalid amount filter',
+      )
+      filters[key] = Number(value)
     } else {
       check(['from', 'to'].includes(key) && validDate(value), 'Invalid filter: ' + key)
       filters[key] = value
     }
   }
   check(!(filters.from > filters.to), 'from must precede or equal to')
+  check(!(filters.minMinor > filters.maxMinor), 'Invalid amount range')
   res.locals.filters = filters
   next()
 }

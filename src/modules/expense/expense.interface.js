@@ -7,7 +7,7 @@
  *
  * @typedef {Required<ExpenseInput> & { id: number }} Expense
  * @typedef {Partial<ExpenseInput>} ExpenseUpdate
- * @typedef {{ category?: string, from?: string, to?: string }} ExpenseFilters
+ * @typedef {{ category?: string, from?: string, to?: string, minMinor?: number, maxMinor?: number }} ExpenseFilters
  * @typedef {{ count: number, totalMinor: number }} Totals
  * @typedef {Totals & { byCategory: Array<Totals & { category: string }> }} ExpenseSummary
  */

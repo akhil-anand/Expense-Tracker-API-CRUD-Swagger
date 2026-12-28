@@ -230,3 +230,23 @@ flowchart TD
 On a successful push to `main`, the workflow publishes the tested image to GitHub Container Registry at `ghcr.io/akhil-anand/expense-tracker-api-crud-swagger`. It tags the image with both `latest` and the full commit SHA. The publishing job uses the built-in GitHub token and requires package write access.
 
 Publishing makes the image available for a future deployment. The workflow does not start a hosted API.
+
+## Expense commands and queries
+
+```mermaid
+flowchart LR
+  Commands --> SQLite
+  Queries --> ReportBuilder --> SQLite
+```
+
+The service separates write commands from read queries (CQRS) while sharing one SQLite database. The report builder combines category, date and amount specifications using bound values. For example, `GET /expenses/summary?category=food&minMinor=500&maxMinor=2500` uses the same inclusive filters as `GET /expenses`. Reports see committed changes immediately and share database capacity with writes.
+
+## Value objects and expense audit trail
+
+```mermaid
+flowchart LR
+  Request --> ExpenseAmount --> ExpenseDate --> Expenses
+  Expenses --> SQLiteTrigger --> Audit
+```
+
+Immutable amount and calendar date objects validate inputs before persistence. SQLite records inserts, updates and deletions in the same transaction as the change. For a local investigation, run `SELECT * FROM expense_audit WHERE expenseId = 1 ORDER BY seq`. The audit trail retains amount, category and date after deletion. It excludes note text and is accessible through the database only. The API has no account identity to record. History starts when the triggers are installed.
